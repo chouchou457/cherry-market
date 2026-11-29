@@ -2,7 +2,6 @@
   "name": "wild-frost-24a0",
   "compatibility_date": "2026-11-29",
   "assets": {
-    "directory": "./",
-    "binding": "ASSETS"
+    "directory": "./"
   }
 }
