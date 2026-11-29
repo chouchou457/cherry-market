@@ -5,7 +5,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
 
 $("year").textContent = new Date().getFullYear();
-
+let editingListingId = null;
 async function loadCategories() {
   const { data, error } = await supabase.from("categories").select("id,name").order("id");
   if (error) {
