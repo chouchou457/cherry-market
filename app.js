@@ -392,4 +392,4 @@ supabase.auth.getSession().then(({ data, error }) => {
 // تشغيل التطبيق
 loadCategories();
 loadListings();
-      
+    
