@@ -1,3 +1,4 @@
+
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 
@@ -8,14 +9,14 @@ let editingListingId = null;
 
 $("year").textContent = new Date().getFullYear();
 
-function escapeHtml(v) {
-  return String(v ?? "").replace(/[&<>"']/g, c => ({
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
     "'": "&#39;"
-  }[c]));
+  }[char]));
 }
 
 // تحميل الأقسام
@@ -26,12 +27,15 @@ async function loadCategories() {
     .order("id");
 
   if (error) {
-    $("categories").innerHTML = '<span class="muted">تعذّر تحميل الأقسام.</span>';
+    $("categories").innerHTML =
+      '<span class="muted">تعذّر تحميل الأقسام.</span>';
     return;
   }
 
   $("categories").innerHTML = (data || [])
-    .map(c => `<span class="chip">${escapeHtml(c.name)}</span>`)
+    .map(category =>
+      `<span class="chip">${escapeHtml(category.name)}</span>`
+    )
     .join("") || '<span class="muted">لا توجد أقسام بعد.</span>';
 }
 
@@ -47,31 +51,36 @@ async function loadListings() {
     .limit(30);
 
   if (error) {
-    $("listings").innerHTML = '<p class="muted">تعذّر تحميل الإعلانات حالياً.</p>';
+    $("listings").innerHTML =
+      '<p class="muted">تعذّر تحميل الإعلانات حالياً.</p>';
     return;
   }
 
-  $("listings").innerHTML = (data || []).map(x => `
+  $("listings").innerHTML = (data || []).map(item => `
     <article class="listing">
-      ${x.image_url ? `<img class="listing-image" src="${escapeHtml(x.image_url)}" alt="صورة الإعلان" loading="lazy">` : ""}
-      <h3>${escapeHtml(x.title || "إعلان")}</h3>
-      <p>${escapeHtml(x.description || "")}</p>
-      <div class="price">${x.price == null ? "" : Number(x.price).toLocaleString("ar")}</div>
-      <p>${escapeHtml(x.country || "")}</p>
-      ${user && x.user_id === user.id ? `
-        <button data-edit="${escapeHtml(x.id)}">تعديل</button>
-        <button data-delete="${escapeHtml(x.id)}">حذف</button>
+      ${item.image_url
+        ? `<img class="listing-image" src="${escapeHtml(item.image_url)}" alt="صورة الإعلان" loading="lazy">`
+        : ""}
+      <h3>${escapeHtml(item.title || "إعلان")}</h3>
+      <p>${escapeHtml(item.description || "")}</p>
+      <div class="price">
+        ${item.price == null ? "" : Number(item.price).toLocaleString("ar")}
+      </div>
+      <p>${escapeHtml(item.country || "")}</p>
+      ${user && item.user_id === user.id ? `
+        <button data-edit="${escapeHtml(item.id)}">تعديل</button>
+        <button data-delete="${escapeHtml(item.id)}">حذف</button>
       ` : ""}
     </article>
   `).join("") || '<p class="muted">ما في إعلانات حالياً.</p>';
 
-  // زر تعديل الإعلان
-  document.querySelectorAll("[data-edit]").forEach(btn => {
-    btn.onclick = async () => {
+  // تعديل الإعلان
+  document.querySelectorAll("[data-edit]").forEach(button => {
+    button.onclick = async () => {
       const { data: item, error } = await supabase
         .from("listings")
         .select("*")
-        .eq("id", btn.dataset.edit)
+        .eq("id", button.dataset.edit)
         .eq("user_id", user.id)
         .single();
 
@@ -88,7 +97,9 @@ async function loadListings() {
       $("listingImage").value = "";
 
       $("imagePreview").hidden = !item.image_url;
-      if (item.image_url) $("imagePreview").src = item.image_url;
+      if (item.image_url) {
+        $("imagePreview").src = item.image_url;
+      }
 
       $("saveListing").textContent = "حفظ التعديل";
       $("listingMessage").textContent = "";
@@ -96,37 +107,40 @@ async function loadListings() {
     };
   });
 
-  // زر حذف الإعلان
-  document.querySelectorAll("[data-delete]").forEach(btn => {
-    btn.onclick = async () => {
+  // حذف الإعلان
+  document.querySelectorAll("[data-delete]").forEach(button => {
+    button.onclick = async () => {
       if (!confirm("متأكدة بدك تحذفي الإعلان؟")) return;
 
       const { error } = await supabase
         .from("listings")
         .delete()
-        .eq("id", btn.dataset.delete)
+        .eq("id", button.dataset.delete)
         .eq("user_id", user.id);
 
       if (error) {
         alert("ما قدرنا نحذف الإعلان: " + error.message);
       } else {
         alert("تم حذف الإعلان.");
-        loadListings();
+        await loadListings();
       }
     };
   });
 }
 
 // فتح الحساب
-$("accountBtn").onclick = () => $("accountDialog").showModal();
+$("accountBtn").onclick = () => {
+  $("accountDialog").showModal();
+};
 
-// إضافة إعلان جديد
+// إضافة إعلان
 $("postBtn").onclick = async () => {
   const { data } = await supabase.auth.getSession();
 
   if (!data.session) {
     $("accountDialog").showModal();
-    $("accountMessage").textContent = "سجّلي الدخول أولاً حتى تقدري تضيفي إعلان.";
+    $("accountMessage").textContent =
+      "سجّلي الدخول أولاً حتى تقدري تضيفي إعلان.";
     return;
   }
 
@@ -145,8 +159,8 @@ $("postBtn").onclick = async () => {
 };
 
 // إنشاء حساب
-$("signUp").onclick = async (e) => {
-  e.preventDefault();
+$("signUp").onclick = async (event) => {
+  event.preventDefault();
 
   const { error } = await supabase.auth.signUp({
     email: $("email").value.trim(),
@@ -155,12 +169,12 @@ $("signUp").onclick = async (e) => {
 
   $("accountMessage").textContent = error
     ? error.message
-    : "تم إرسال طلب إنشاء الحساب. راجعي بريدك.";
+    : "تم إرسال طلب إنشاء الحساب. راجعي بريدك الإلكتروني.";
 };
 
 // تسجيل الدخول
-$("signIn").onclick = async (e) => {
-  e.preventDefault();
+$("signIn").onclick = async (event) => {
+  event.preventDefault();
 
   const { error } = await supabase.auth.signInWithPassword({
     email: $("email").value.trim(),
@@ -174,7 +188,6 @@ $("signIn").onclick = async (e) => {
   if (!error) {
     $("accountDialog").close();
     await loadListings();
-    $("listingDialog").showModal();
   }
 };
 
@@ -183,7 +196,8 @@ $("forgotPassword").onclick = async () => {
   const email = $("email").value.trim();
 
   if (!email) {
-    $("accountMessage").textContent = "اكتبي بريدك الإلكتروني أولاً.";
+    $("accountMessage").textContent =
+      "اكتبي بريدك الإلكتروني أولاً.";
     return;
   }
 
@@ -196,18 +210,20 @@ $("forgotPassword").onclick = async () => {
     : "تم إرسال رابط استعادة كلمة المرور إلى بريدك.";
 };
 
-// تغيير كلمة المرور
-// تغيير كلمة المرور
+// فتح نافذة كلمة المرور عند الرجوع من رابط الاستعادة
 supabase.auth.onAuthStateChange((event) => {
   if (event === "PASSWORD_RECOVERY") {
     $("newPassword").value = "";
-    $("passwordMessage").textContent = "اكتبي كلمة المرور الجديدة.";
+    $("passwordMessage").textContent =
+      "اكتبي كلمة المرور الجديدة.";
     $("passwordDialog").showModal();
   }
 });
 
+// حفظ كلمة المرور الجديدة
 $("updatePassword").onclick = async () => {
   const password = $("newPassword").value;
+  const button = $("updatePassword");
 
   if (password.length < 8) {
     $("passwordMessage").textContent =
@@ -215,11 +231,10 @@ $("updatePassword").onclick = async () => {
     return;
   }
 
-  const button = $("updatePassword");
   button.disabled = true;
 
   const { error } = await supabase.auth.updateUser({
-    password: password
+    password
   });
 
   $("passwordMessage").textContent = error
@@ -229,12 +244,11 @@ $("updatePassword").onclick = async () => {
   button.disabled = false;
 
   if (!error) {
-    setTimeout(() => $("passwordDialog").close(), 2000);
+    setTimeout(() => {
+      $("passwordDialog").close();
+    }, 2000);
   }
 };
-      
-
-      
 
 // معاينة الصورة
 $("listingImage").addEventListener("change", () => {
@@ -248,14 +262,16 @@ $("listingImage").addEventListener("change", () => {
   }
 
   if (!file.type.startsWith("image/")) {
-    $("listingMessage").textContent = "اختاري ملف صورة فقط.";
+    $("listingMessage").textContent =
+      "اختاري ملف صورة فقط.";
     $("listingImage").value = "";
     preview.hidden = true;
     return;
   }
 
   if (file.size > 5 * 1024 * 1024) {
-    $("listingMessage").textContent = "اختاري صورة أقل من 5 ميغابايت.";
+    $("listingMessage").textContent =
+      "اختاري صورة أقل من 5 ميغابايت.";
     $("listingImage").value = "";
     preview.hidden = true;
     return;
@@ -271,21 +287,25 @@ $("saveListing").onclick = async () => {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) {
-    $("listingMessage").textContent = "سجّلي الدخول أولاً.";
+    $("listingMessage").textContent =
+      "سجّلي الدخول أولاً.";
     return;
   }
 
   const payload = {
     title: $("title").value.trim(),
     description: $("description").value.trim(),
-    price: $("price").value ? Number($("price").value) : null,
+    price: $("price").value
+      ? Number($("price").value)
+      : null,
     country: $("country").value.trim(),
     user_id: user.id,
     status: "active"
   };
 
   if (!payload.title) {
-    $("listingMessage").textContent = "اكتبي عنوان الإعلان.";
+    $("listingMessage").textContent =
+      "اكتبي عنوان الإعلان.";
     return;
   }
 
@@ -361,12 +381,15 @@ $("saveListing").onclick = async () => {
 };
 
 // حالة الاتصال
-supabase.auth.getSession().then(({ data }) => {
-  $("connection").textContent = data.session
-    ? "متصل بالحساب"
-    : "قاعدة البيانات جاهزة";
+supabase.auth.getSession().then(({ data, error }) => {
+  $("connection").textContent = error
+    ? "تعذّر الاتصال"
+    : data.session
+      ? "متصل بالحساب"
+      : "قاعدة البيانات جاهزة";
 });
 
 // تشغيل التطبيق
 loadCategories();
 loadListings();
+      
