@@ -197,24 +197,44 @@ $("forgotPassword").onclick = async () => {
 };
 
 // تغيير كلمة المرور
+// تغيير كلمة المرور
 supabase.auth.onAuthStateChange((event) => {
   if (event === "PASSWORD_RECOVERY") {
-    setTimeout(async () => {
-      const newPassword = prompt("اكتبي كلمة المرور الجديدة (8 أحرف على الأقل):");
-
-      if (!newPassword || newPassword.length < 8) {
-        alert("كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
-        return;
-      }
-
-      const { error } = await supabase.auth.updateUser({
-        password: newPassword
-      });
-
-      alert(error ? error.message : "تم تغيير كلمة المرور بنجاح.");
-    }, 500);
+    $("newPassword").value = "";
+    $("passwordMessage").textContent = "اكتبي كلمة المرور الجديدة.";
+    $("passwordDialog").showModal();
   }
 });
+
+$("updatePassword").onclick = async () => {
+  const password = $("newPassword").value;
+
+  if (password.length < 8) {
+    $("passwordMessage").textContent =
+      "كلمة المرور لازم تكون 8 أحرف على الأقل.";
+    return;
+  }
+
+  const button = $("updatePassword");
+  button.disabled = true;
+
+  const { error } = await supabase.auth.updateUser({
+    password: password
+  });
+
+  $("passwordMessage").textContent = error
+    ? error.message
+    : "تم تغيير كلمة المرور بنجاح ❤️";
+
+  button.disabled = false;
+
+  if (!error) {
+    setTimeout(() => $("passwordDialog").close(), 2000);
+  }
+};
+      
+
+      
 
 // معاينة الصورة
 $("listingImage").addEventListener("change", () => {
