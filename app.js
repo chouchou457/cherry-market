@@ -211,8 +211,8 @@ $("forgotPassword").onclick = async () => {
 };
 
 // فتح نافذة كلمة المرور عند الرجوع من رابط الاستعادة
-supabase.auth.onAuthStateChange((event) => {
-  if (event === "PASSWORD_RECOVERY") {
+supabase.auth.onAuthStateChange((event, session) => {
+  if (event === "PASSWORD_RECOVERY" || window.location.hash.includes("type=recovery")) {
     $("newPassword").value = "";
     $("passwordMessage").textContent =
       "اكتبي كلمة المرور الجديدة.";
