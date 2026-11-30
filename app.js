@@ -1,4 +1,3 @@
-
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 
@@ -33,16 +32,16 @@ async function loadCategories() {
   }
 
   $("categories").innerHTML = (data || [])
-  .map(category =>
-    `<span class="chip">${escapeHtml(category.name)}</span>`
-  )
-  .join("") || '<span class="muted">لا توجد أقسام بعد.</span>';
+    .map(category =>
+      `<span class="chip">${escapeHtml(category.name)}</span>`
+    )
+    .join("") || '<span class="muted">لا توجد أقسام بعد.</span>';
 
-$("category").innerHTML =
-  '<option value="">اختاري القسم</option>' +
-  (data || []).map(category =>
-    `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`
-  ).join("");
+  $("category").innerHTML =
+    '<option value="">اختاري القسم</option>' +
+    (data || []).map(category =>
+      `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`
+    ).join("");
 }
 
 // تحميل الإعلانات
@@ -100,9 +99,11 @@ async function loadListings() {
       $("description").value = item.description || "";
       $("price").value = item.price ?? "";
       $("country").value = item.country || "";
+      $("category").value = item.category_id || "";
       $("listingImage").value = "";
 
       $("imagePreview").hidden = !item.image_url;
+
       if (item.image_url) {
         $("imagePreview").src = item.image_url;
       }
@@ -155,6 +156,7 @@ $("postBtn").onclick = async () => {
   $("description").value = "";
   $("price").value = "";
   $("country").value = "";
+  $("category").value = "";
   $("listingImage").value = "";
   $("imagePreview").hidden = true;
   $("imagePreview").removeAttribute("src");
@@ -215,7 +217,6 @@ $("forgotPassword").onclick = async () => {
     ? error.message
     : "تم إرسال رابط استعادة كلمة المرور إلى بريدك.";
 };
-
 // فتح نافذة كلمة المرور عند الرجوع من رابط الاستعادة
 supabase.auth.onAuthStateChange((event, session) => {
   if (event === "PASSWORD_RECOVERY" || window.location.hash.includes("type=recovery")) {
@@ -239,9 +240,7 @@ $("updatePassword").onclick = async () => {
 
   button.disabled = true;
 
-  const { error } = await supabase.auth.updateUser({
-    password
-  });
+  const { error } = await supabase.auth.updateUser({ password });
 
   $("passwordMessage").textContent = error
     ? error.message
@@ -268,8 +267,7 @@ $("listingImage").addEventListener("change", () => {
   }
 
   if (!file.type.startsWith("image/")) {
-    $("listingMessage").textContent =
-      "اختاري ملف صورة فقط.";
+    $("listingMessage").textContent = "اختاري ملف صورة فقط.";
     $("listingImage").value = "";
     preview.hidden = true;
     return;
@@ -293,17 +291,14 @@ $("saveListing").onclick = async () => {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) {
-    $("listingMessage").textContent =
-      "سجّلي الدخول أولاً.";
+    $("listingMessage").textContent = "سجّلي الدخول أولاً.";
     return;
   }
 
-    const payload = {
+  const payload = {
     title: $("title").value.trim(),
     description: $("description").value.trim(),
-    price: $("price").value
-      ? Number($("price").value)
-      : null,
+    price: $("price").value ? Number($("price").value) : null,
     country: $("country").value.trim(),
     category_id: $("category").value,
     user_id: user.id,
@@ -311,8 +306,12 @@ $("saveListing").onclick = async () => {
   };
 
   if (!payload.title) {
-    $("listingMessage").textContent =
-      "اكتبي عنوان الإعلان.";
+    $("listingMessage").textContent = "اكتبي عنوان الإعلان.";
+    return;
+  }
+
+  if (!payload.category_id) {
+    $("listingMessage").textContent = "اختاري قسم الإعلان.";
     return;
   }
 
@@ -371,6 +370,7 @@ $("saveListing").onclick = async () => {
     $("description").value = "";
     $("price").value = "";
     $("country").value = "";
+    $("category").value = "";
     $("listingImage").value = "";
     $("imagePreview").hidden = true;
     $("imagePreview").removeAttribute("src");
@@ -399,4 +399,3 @@ supabase.auth.getSession().then(({ data, error }) => {
 // تشغيل التطبيق
 loadCategories();
 loadListings();
-    
