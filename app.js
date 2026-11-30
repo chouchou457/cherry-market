@@ -33,10 +33,16 @@ async function loadCategories() {
   }
 
   $("categories").innerHTML = (data || [])
-    .map(category =>
-      `<span class="chip">${escapeHtml(category.name)}</span>`
-    )
-    .join("") || '<span class="muted">لا توجد أقسام بعد.</span>';
+  .map(category =>
+    `<span class="chip">${escapeHtml(category.name)}</span>`
+  )
+  .join("") || '<span class="muted">لا توجد أقسام بعد.</span>';
+
+$("category").innerHTML =
+  '<option value="">اختاري القسم</option>' +
+  (data || []).map(category =>
+    `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`
+  ).join("");
 }
 
 // تحميل الإعلانات
@@ -292,13 +298,14 @@ $("saveListing").onclick = async () => {
     return;
   }
 
-  const payload = {
+    const payload = {
     title: $("title").value.trim(),
     description: $("description").value.trim(),
     price: $("price").value
       ? Number($("price").value)
       : null,
     country: $("country").value.trim(),
+    category_id: $("category").value,
     user_id: user.id,
     status: "active"
   };
