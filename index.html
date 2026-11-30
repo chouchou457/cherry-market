@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -9,8 +10,15 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
   <header class="top">
-    <div class="brand"><span class="mark">C</span><div><strong>Cherry Market</strong><small>سوق الكرز</small></div></div>
+    <div class="brand">
+      <span class="mark">C</span>
+      <div>
+        <strong>Cherry Market</strong>
+        <small>سوق الكرز</small>
+      </div>
+    </div>
     <button id="accountBtn" class="outline">دخول / حساب جديد</button>
   </header>
 
@@ -23,31 +31,49 @@
     </section>
 
     <section class="section">
-      <div class="section-head"><h2>الأقسام</h2><span id="connection" class="status">جارٍ الاتصال...</span></div>
-      <div id="categories" class="chips"><span class="muted">عم نحمل الأقسام...</span></div>
+      <div class="section-head">
+        <h2>الأقسام</h2>
+        <span id="connection" class="status">جارٍ الاتصال...</span>
+      </div>
+      <div id="categories" class="chips">
+        <span class="muted">عم نحمل الأقسام...</span>
+      </div>
     </section>
 
     <section class="section">
-      <div class="section-head"><h2>أحدث الإعلانات</h2></div>
-      <div id="listings" class="listings"><p class="muted">عم نحمل الإعلانات...</p></div>
+      <div class="section-head">
+        <h2>أحدث الإعلانات</h2>
+      </div>
+      <div id="listings" class="listings">
+        <p class="muted">عم نحمل الإعلانات...</p>
+      </div>
     </section>
   </main>
 
   <footer>Cherry Market © <span id="year"></span></footer>
 
   <dialog id="accountDialog">
-    <form method="dialog" class="dialog-head"><h3>حسابك</h3><button class="x" value="cancel">×</button></form>
+    <form method="dialog" class="dialog-head">
+      <h3>حسابك</h3>
+      <button class="x" value="cancel">×</button>
+    </form>
     <div class="dialog-body">
       <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="email">
       <input id="password" type="password" placeholder="كلمة المرور" autocomplete="current-password">
-      <div class="actions"><button id="signIn" class="primary">تسجيل الدخول</button><button id="signUp" class="outline">إنشاء حساب</button></div>
-<button id="forgotPassword" class="outline">نسيت كلمة المرور؟</button>
+      <div class="actions">
+        <button id="signIn" class="primary">تسجيل الدخول</button>
+        <button id="signUp" class="outline">إنشاء حساب</button>
+      </div>
+      <button id="forgotPassword" class="outline">نسيت كلمة المرور؟</button>
       <p id="accountMessage" class="hint"></p>
     </div>
   </dialog>
 
   <dialog id="listingDialog">
-    <form method="dialog" class="dialog-head"><h3>إضافة إعلان</h3><button class="x" value="cancel">×</button></form>
+    <form method="dialog" class="dialog-head">
+      <h3>إضافة إعلان</h3>
+      <button class="x" value="cancel">×</button>
+    </form>
     <div class="dialog-body">
       <input id="title" placeholder="عنوان الإعلان">
       <textarea id="description" placeholder="وصف الإعلان"></textarea>
@@ -61,6 +87,15 @@
     </div>
   </dialog>
 
-   <script type="module" src="app.js"></script>
+  <dialog id="passwordDialog">
+    <div class="dialog-body">
+      <h3>تغيير كلمة المرور</h3>
+      <input id="newPassword" type="password" placeholder="كلمة المرور الجديدة">
+      <button id="updatePassword" class="primary">حفظ كلمة المرور</button>
+      <p id="passwordMessage" class="hint"></p>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>
