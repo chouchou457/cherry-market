@@ -1,24 +1,161 @@
+
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 
+let currentUser = null;
+let currentListing = null;
 let editingListingId = null;
+let allListings = [];
+let favoriteIds = [];
+let showingFavorites = false;
 
 $("year").textContent = new Date().getFullYear();
 
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  }[char]));
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  }[c]));
 }
 
-// تحميل الأقسام
+function say(id, text) {
+  if ($(id)) $(id).textContent = text;
+}
+
+function show(id) {
+  if ($(`${id}`) && !$(`${id}`).open) $(`${id}`).showModal();
+}
+
+function close(id) {
+  if ($(`${id}`)?.open) $(`${id}`).close();
+}
+
+// ======================
+// الحساب وتسجيل الدخول
+// ======================
+
+async function updateAccountButtons() {
+  const { data } = await supabase.auth.getSession();
+  currentUser = data.session?.user || null;
+
+  $("accountBtn").hidden = !!currentUser;
+  $("signOutBtn").hidden = !currentUser;
+  $("profileBtn").hidden = !currentUser;
+
+  await loadFavorites();
+  renderListings();
+}
+
+$("accountBtn").onclick = () => show("accountDialog");
+
+$("signOutBtn").onclick = async () => {
+  if (!confirm("متأكدة بدك تسجّلي الخروج؟")) return;
+
+  const { error } = await supabase.auth.signOut();
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  currentUser = null;
+  favoriteIds = [];
+  showingFavorites = false;
+  await updateAccountButtons();
+  await loadListings();
+  alert("تم تسجيل الخروج ❤️");
+};
+
+$("signUp").onclick = async event => {
+  event.preventDefault();
+
+  const email = $("email").value.trim();
+  const password = $("password").value;
+
+  if (!email || password.length < 8) {
+    say("accountMessage", "اكتبي البريد وكلمة مرور من 8 أحرف على الأقل.");
+    return;
+  }
+
+  const { error } = await supabase.auth.signUp({ email, password });
+
+  say("accountMessage", error
+    ? error.message
+    : "تم إرسال طلب إنشاء الحساب. راجعي بريدك الإلكتروني.");
+};
+
+$("signIn").onclick = async event => {
+  event.preventDefault();
+
+  const { error } = await supabase.auth.signInWithPassword({
+    email: $("email").value.trim(),
+    password: $("password").value
+  });
+
+  if (error) {
+    say("accountMessage", error.message);
+    return;
+  }
+
+  close("accountDialog");
+  await updateAccountButtons();
+  await loadListings();
+  say("connection", "متصل بالحساب");
+};
+
+$("forgotPassword").onclick = async () => {
+  const email = $("email").value.trim();
+
+  if (!email) {
+    say("accountMessage", "اكتبي بريدك الإلكتروني أولاً.");
+    return;
+  }
+
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: "https://wild-frost-24a0.www-chouchou44-com.workers.dev/"
+  });
+
+  say("accountMessage", error
+    ? error.message
+    : "تم إرسال رابط استعادة كلمة المرور إلى بريدك.");
+};
+
+supabase.auth.onAuthStateChange((event) => {
+  if (event === "PASSWORD_RECOVERY") {
+    $("newPassword").value = "";
+    say("passwordMessage", "اكتبي كلمة المرور الجديدة.");
+    show("passwordDialog");
+  }
+});
+
+$("updatePassword").onclick = async () => {
+  const password = $("newPassword").value;
+
+  if (password.length < 8) {
+    say("passwordMessage", "كلمة المرور لازم تكون 8 أحرف على الأقل.");
+    return;
+  }
+
+  $("updatePassword").disabled = true;
+
+  const { error } = await supabase.auth.updateUser({ password });
+
+  say("passwordMessage", error
+    ? error.message
+    : "تم تغيير كلمة المرور بنجاح ❤️");
+
+  $("updatePassword").disabled = false;
+
+  if (!error) setTimeout(() => close("passwordDialog"), 1500);
+};
+
+// ======================
+// الأقسام
+// ======================
+
 async function loadCategories() {
   const { data, error } = await supabase
     .from("categories")
@@ -26,186 +163,498 @@ async function loadCategories() {
     .order("id");
 
   if (error) {
-    $("categories").innerHTML =
-      '<span class="muted">تعذّر تحميل الأقسام.</span>';
+    $("categories").innerHTML = '<span class="muted">تعذّر تحميل الأقسام.</span>';
     return;
   }
 
-  $("categories").innerHTML = (data || [])
-    .map(category =>
-      `<span class="chip">${escapeHtml(category.name)}</span>`
-    )
-    .join("") || '<span class="muted">لا توجد أقسام بعد.</span>';
+  const categories = data || [];
+
+  $("categories").innerHTML = categories.map(c => `
+    <button type="button" class="chip" data-category="${esc(c.id)}">
+      ${esc(c.name)}
+    </button>
+  `).join("") || '<span class="muted">لا توجد أقسام.</span>';
 
   $("category").innerHTML =
     '<option value="">اختاري القسم</option>' +
-    (data || []).map(category =>
-      `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`
-    ).join("");
+    categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+
+  $("filterCategory").innerHTML =
+    '<option value="">كل الأقسام</option>' +
+    categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
 }
 
-// تحميل الإعلانات
-async function loadListings() {
-  const { data: { user } } = await supabase.auth.getUser();
+// ======================
+// المفضّلة
+// ======================
 
+async function loadFavorites() {
+  favoriteIds = [];
+  if (!currentUser) return;
+
+  const { data, error } = await supabase
+    .from("favorites")
+    .select("listing_id")
+    .eq("user_id", currentUser.id);
+
+  if (!error) {
+    favoriteIds = (data || []).map(x => String(x.listing_id));
+  }
+}
+
+async function toggleFavorite(item) {
+  if (!currentUser) {
+    say("accountMessage", "سجّلي الدخول أولاً لاستخدام المفضّلة.");
+    show("accountDialog");
+    return;
+  }
+
+  const id = String(item.id);
+  const exists = favoriteIds.includes(id);
+
+  const result = exists
+    ? await supabase.from("favorites")
+        .delete()
+        .eq("listing_id", item.id)
+        .eq("user_id", currentUser.id)
+    : await supabase.from("favorites")
+        .insert({ listing_id: item.id, user_id: currentUser.id });
+
+  if (result.error) {
+    alert("تعذّر تحديث المفضّلة: " + result.error.message);
+    return;
+  }
+
+  await loadFavorites();
+  renderListings();
+
+  $("favoriteListing").textContent = favoriteIds.includes(id)
+    ? "❤️ إزالة من المفضّلة"
+    : "❤️ أضف للمفضّلة";
+}
+
+$("favoritesBtn").onclick = () => {
+  showingFavorites = !showingFavorites;
+  renderListings();
+};
+
+// ======================
+// البحث وعرض الإعلانات
+// ======================
+
+function renderListings() {
+  let items = [...allListings];
+
+  const search = $("searchInput").value.trim().toLowerCase();
+  const category = $("filterCategory").value;
+  const country = $("filterCountry").value.trim().toLowerCase();
+  const min = $("minPrice").value;
+  const max = $("maxPrice").value;
+
+  if (showingFavorites) {
+    items = items.filter(x => favoriteIds.includes(String(x.id)));
+  }
+
+  if (search) {
+    items = items.filter(x =>
+      `${x.title || ""} ${x.description || ""}`.toLowerCase().includes(search)
+    );
+  }
+
+  if (category) {
+    items = items.filter(x => String(x.category_id) === category);
+  }
+
+  if (country) {
+    items = items.filter(x =>
+      String(x.country || "").toLowerCase().includes(country)
+    );
+  }
+
+  if (min !== "") {
+    items = items.filter(x => x.price != null && Number(x.price) >= Number(min));
+  }
+
+  if (max !== "") {
+    items = items.filter(x => x.price != null && Number(x.price) <= Number(max));
+  }
+
+  $("favoritesBtn").textContent = showingFavorites
+    ? "عرض كل الإعلانات"
+    : "❤️ المفضّلة";
+
+  $("listings").innerHTML = items.map(item => `
+    <article class="listing" data-details="${esc(item.id)}">
+      ${item.image_url
+        ? `<img class="listing-image" src="${esc(item.image_url)}" alt="صورة الإعلان" loading="lazy">`
+        : ""}
+      <h3>${esc(item.title || "إعلان")}</h3>
+      <p>${esc(item.description || "")}</p>
+      <div class="price">
+        ${item.price == null ? "السعر غير محدد" : Number(item.price).toLocaleString("ar")}
+      </div>
+      <p>${esc(item.country || "")}</p>
+      ${favoriteIds.includes(String(item.id)) ? "<span>❤️</span>" : ""}
+      ${currentUser && item.user_id === currentUser.id ? `
+        <button type="button" data-edit="${esc(item.id)}">تعديل</button>
+        <button type="button" data-delete="${esc(item.id)}">حذف</button>
+      ` : ""}
+    </article>
+  `).join("") || '<p class="muted">ما في إعلانات مطابقة حالياً.</p>';
+}
+
+async function loadListings() {
   const { data, error } = await supabase
     .from("listings")
     .select("*")
     .eq("status", "active")
     .order("created_at", { ascending: false })
-    .limit(30);
+    .limit(100);
 
   if (error) {
-    $("listings").innerHTML =
-      '<p class="muted">تعذّر تحميل الإعلانات حالياً.</p>';
+    $("listings").innerHTML = '<p class="muted">تعذّر تحميل الإعلانات.</p>';
     return;
   }
 
-  $("listings").innerHTML = (data || []).map(item => `
-    <article class="listing" data-details="${escapeHtml(item.id)}">
-      ${item.image_url
-        ? `<img class="listing-image" src="${escapeHtml(item.image_url)}" alt="صورة الإعلان" loading="lazy">`
-        : ""}
-      <h3 onclick="this.closest('.listing').click()">
-  ${escapeHtml(item.title || "إعلان")}
-</h3>
-      <p>${escapeHtml(item.description || "")}</p>
-      <div class="price">
-        ${item.price == null ? "" : Number(item.price).toLocaleString("ar")}
+  allListings = data || [];
+  renderListings();
+}
+
+["searchInput", "filterCategory", "filterCountry", "minPrice", "maxPrice"]
+  .forEach(id => {
+    $(id).addEventListener("input", renderListings);
+    $(id).addEventListener("change", renderListings);
+  });
+
+$("clearFilters").onclick = () => {
+  $("searchInput").value = "";
+  $("filterCategory").value = "";
+  $("filterCountry").value = "";
+  $("minPrice").value = "";
+  $("maxPrice").value = "";
+  showingFavorites = false;
+  renderListings();
+};
+
+$("categories").onclick = event => {
+  const button = event.target.closest("[data-category]");
+  if (!button) return;
+
+  $("filterCategory").value = button.dataset.category;
+  renderListings();
+};
+
+// ======================
+// تفاصيل الإعلان
+// ======================
+
+async function openDetails(item) {
+  currentListing = item;
+
+  $("detailsTitle").textContent = item.title || "إعلان";
+  $("detailsDescription").textContent = item.description || "لا يوجد وصف.";
+  $("detailsPrice").textContent = item.price == null
+    ? "السعر غير محدد"
+    : Number(item.price).toLocaleString("ar");
+  $("detailsCountry").textContent = item.country || "";
+
+  $("detailsImage").hidden = !item.image_url;
+  if (item.image_url) $("detailsImage").src = item.image_url;
+  else $("detailsImage").removeAttribute("src");
+
+  $("favoriteListing").textContent = favoriteIds.includes(String(item.id))
+    ? "❤️ إزالة من المفضّلة"
+    : "❤️ أضف للمفضّلة";
+
+  $("sellerInfo").textContent = "جارٍ تحميل معلومات البائع...";
+  $("sellerReviews").textContent = "";
+  $("sellerListings").textContent = "";
+
+  show("detailsDialog");
+
+  const { data: profile } = await supabase
+    .from("seller_profiles")
+    .select("display_name,whatsapp,country")
+    .eq("id", item.user_id)
+    .maybeSingle();
+
+  if (currentListing?.id !== item.id) return;
+
+  $("sellerInfo").innerHTML = `
+    <p><strong>البائع:</strong> ${esc(profile?.display_name || "بائع")}</p>
+    <p><strong>الدولة:</strong> ${esc(profile?.country || item.country || "غير محددة")}</p>
+  `;
+
+  $("contactSeller").disabled = !profile?.whatsapp;
+  $("contactSeller").textContent = profile?.whatsapp
+    ? "تواصل عبر واتساب"
+    : "البائع لم يضف رقم واتساب";
+
+  await loadSellerReviews(item.user_id);
+  await loadSellerListings(item.user_id, item.id);
+}
+
+$("listings").onclick = async event => {
+  const editButton = event.target.closest("[data-edit]");
+  const deleteButton = event.target.closest("[data-delete]");
+
+  if (editButton) {
+    event.stopPropagation();
+    await editListing(editButton.dataset.edit);
+    return;
+  }
+
+  if (deleteButton) {
+    event.stopPropagation();
+    await deleteListing(deleteButton.dataset.delete);
+    return;
+  }
+
+  const card = event.target.closest("[data-details]");
+  if (!card) return;
+
+  const item = allListings.find(x => String(x.id) === card.dataset.details);
+  if (item) await openDetails(item);
+};
+
+$("favoriteListing").onclick = () => {
+  if (currentListing) toggleFavorite(currentListing);
+};
+
+$("contactSeller").onclick = async () => {
+  if (!currentListing) return;
+
+  const { data: profile } = await supabase
+    .from("seller_profiles")
+    .select("whatsapp")
+    .eq("id", currentListing.user_id)
+    .maybeSingle();
+
+  const phone = String(profile?.whatsapp || "").replace(/\D/g, "");
+
+  if (!phone) {
+    alert("البائع لم يضف رقم واتساب.");
+    return;
+  }
+
+  window.open(`https://wa.me/${phone}`, "_blank", "noopener");
+};
+
+// ======================
+// إعلانات البائع الأخرى
+// ======================
+
+async function loadSellerListings(sellerId, currentId) {
+  const { data, error } = await supabase
+    .from("listings")
+    .select("id,title,price")
+    .eq("user_id", sellerId)
+    .eq("status", "active")
+    .neq("id", currentId)
+    .limit(10);
+
+  if (error || !data?.length) {
+    $("sellerListings").innerHTML = "<p>لا توجد إعلانات أخرى لهذا البائع.</p>";
+    return;
+  }
+
+  $("sellerListings").innerHTML =
+    "<h3>إعلانات أخرى للبائع</h3>" +
+    data.map(x => `
+      <p>${esc(x.title)} — ${x.price == null ? "السعر غير محدد" : Number(x.price).toLocaleString("ar")}</p>
+    `).join("");
+}
+
+// ======================
+// ملف البائع
+// ======================
+
+$("profileBtn").onclick = async () => {
+  if (!currentUser) {
+    show("accountDialog");
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from("seller_profiles")
+    .select("*")
+    .eq("id", currentUser.id)
+    .maybeSingle();
+
+  if (error) {
+    say("profileMessage", error.message);
+  } else {
+    $("profileName").value = data?.display_name || "";
+    $("profileWhatsapp").value = data?.whatsapp || "";
+    $("profileCountry").value = data?.country || "";
+    say("profileMessage", "");
+  }
+
+  show("profileDialog");
+};
+
+$("saveProfile").onclick = async () => {
+  if (!currentUser) return;
+
+  const payload = {
+    id: currentUser.id,
+    display_name: $("profileName").value.trim(),
+    whatsapp: $("profileWhatsapp").value.trim(),
+    country: $("profileCountry").value.trim()
+  };
+
+  $("saveProfile").disabled = true;
+  say("profileMessage", "جارٍ حفظ الملف...");
+
+  const { error } = await supabase
+    .from("seller_profiles")
+    .upsert(payload, { onConflict: "id" });
+
+  $("saveProfile").disabled = false;
+
+  say("profileMessage", error
+    ? "تعذّر الحفظ: " + error.message
+    : "تم حفظ ملفك بنجاح ❤️");
+};
+
+// ======================
+// تقييمات البائع
+// ======================
+
+async function loadSellerReviews(sellerId) {
+  const { data, error } = await supabase
+    .from("seller_reviews")
+    .select("rating,comment,created_at")
+    .eq("seller_id", sellerId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  if (error) {
+    $("sellerReviews").innerHTML = "<p>تعذّر تحميل التقييمات.</p>";
+    return;
+  }
+
+  if (!data?.length) {
+    $("sellerReviews").innerHTML = "<h3>تقييمات البائع</h3><p>لا توجد تقييمات بعد.</p>";
+    return;
+  }
+
+  const average = data.reduce((sum, x) => sum + Number(x.rating), 0) / data.length;
+
+  $("sellerReviews").innerHTML = `
+    <h3>تقييمات البائع</h3>
+    <p>⭐ ${average.toFixed(1)} من 5 — ${data.length} تقييم</p>
+    ${data.map(x => `
+      <div class="review">
+        <p>${"★".repeat(Number(x.rating))}${"☆".repeat(5 - Number(x.rating))}</p>
+        <p>${esc(x.comment || "")}</p>
       </div>
-      <p>${escapeHtml(item.country || "")}</p>
-      ${user && item.user_id === user.id ? `
-        <button data-edit="${escapeHtml(item.id)}">تعديل</button>
-        <button data-delete="${escapeHtml(item.id)}">حذف</button>
-      ` : ""}
-    </article>
-  `).join("") || '<p class="muted">ما في إعلانات حالياً.</p>';
-  // فتح تفاصيل الإعلان
-  document.querySelectorAll("[data-details]").forEach(card => {
-    card.onclick = (event) => {
-      if (event.target.closest("button")) return;
-
-      const item = (data || []).find(
-        listing => String(listing.id) === card.dataset.details
-      );
-
-      if (!item) return;
-
-      $("detailsTitle").textContent = item.title || "إعلان";
-      $("detailsDescription").textContent =
-        item.description || "لا يوجد وصف.";
-
-      $("detailsPrice").textContent = item.price == null
-        ? "السعر غير محدد"
-        : Number(item.price).toLocaleString("ar");
-
-      $("detailsCountry").textContent = item.country || "";
-      $("detailsImage").hidden = !item.image_url;
-
-      if (item.image_url) {
-        $("detailsImage").src = item.image_url;
-      } else {
-        $("detailsImage").removeAttribute("src");
-      }
-
-      $("detailsDialog").showModal();
-    };
-  });
-  // تعديل الإعلان
-  document.querySelectorAll("[data-edit]").forEach(button => {
-    button.onclick = async () => {
-      const { data: item, error } = await supabase
-        .from("listings")
-        .select("*")
-        .eq("id", button.dataset.edit)
-        .eq("user_id", user.id)
-        .single();
-
-      if (error || !item) {
-        alert("تعذّر فتح الإعلان للتعديل.");
-        return;
-      }
-
-      editingListingId = item.id;
-      $("title").value = item.title || "";
-      $("description").value = item.description || "";
-      $("price").value = item.price ?? "";
-      $("country").value = item.country || "";
-      $("category").value = item.category_id || "";
-      $("listingImage").value = "";
-
-      $("imagePreview").hidden = !item.image_url;
-
-      if (item.image_url) {
-        $("imagePreview").src = item.image_url;
-      }
-
-      $("saveListing").textContent = "حفظ التعديل";
-      $("listingMessage").textContent = "";
-      $("listingDialog").showModal();
-    };
-  });
-
-  // حذف الإعلان
-  document.querySelectorAll("[data-delete]").forEach(button => {
-    button.onclick = async () => {
-      if (!confirm("متأكدة بدك تحذفي الإعلان؟")) return;
-
-      const { error } = await supabase
-        .from("listings")
-        .delete()
-        .eq("id", button.dataset.delete)
-        .eq("user_id", user.id);
-
-      if (error) {
-        alert("ما قدرنا نحذف الإعلان: " + error.message);
-      } else {
-        alert("تم حذف الإعلان.");
-        await loadListings();
-      }
-    };
-  });
+    `).join("")}
+  `;
 }
 
-// فتح الحساب
-$("accountBtn").onclick = () => {
-  $("accountDialog").showModal();
-};
-
-// تسجيل الخروج
-$("signOutBtn").onclick = async () => {
-  if (!confirm("متأكدة بدك تسجّلي الخروج؟")) return;
-
-  const { error } = await supabase.auth.signOut();
-
-  if (error) {
-    alert("تعذّر تسجيل الخروج: " + error.message);
+$("openReview").onclick = () => {
+  if (!currentUser) {
+    show("accountDialog");
     return;
   }
 
-  alert("تم تسجيل الخروج بنجاح ❤️");
-  await loadListings();
-  updateAccountButtons();
+  if (!currentListing) return;
+
+  if (currentListing.user_id === currentUser.id) {
+    alert("ما فيكي تقيّمي إعلانك.");
+    return;
+  }
+
+  $("reviewComment").value = "";
+  say("reviewMessage", "");
+  show("reviewDialog");
 };
 
-// تحديث أزرار الحساب
-async function updateAccountButtons() {
-  const { data } = await supabase.auth.getSession();
-  const loggedIn = !!data.session;
+$("sendReview").onclick = async () => {
+  if (!currentUser || !currentListing) return;
 
-  $("accountBtn").hidden = loggedIn;
-  $("signOutBtn").hidden = !loggedIn;
-}
+  const rating = Number($("reviewRating").value);
+  const comment = $("reviewComment").value.trim();
 
+  $("sendReview").disabled = true;
 
-// إضافة إعلان
+  const { error } = await supabase
+    .from("seller_reviews")
+    .insert({
+      reviewer_id: currentUser.id,
+      seller_id: currentListing.user_id,
+      rating,
+      comment
+    });
+
+  $("sendReview").disabled = false;
+
+  if (error) {
+    say("reviewMessage", error.code === "23505"
+      ? "سبق وقيّمتي هالبائع."
+      : "تعذّر إرسال التقييم: " + error.message);
+    return;
+  }
+
+  say("reviewMessage", "شكراً! تم إرسال تقييمك ❤️");
+  await loadSellerReviews(currentListing.user_id);
+};
+
+// ======================
+// الإبلاغ عن إعلان
+// ======================
+
+$("reportListing").onclick = () => {
+  if (!currentUser) {
+    show("accountDialog");
+    return;
+  }
+
+  if (!currentListing) return;
+
+  $("reportReason").value = "";
+  $("reportDetails").value = "";
+  say("reportMessage", "");
+  show("reportDialog");
+};
+
+$("sendReport").onclick = async () => {
+  if (!currentUser || !currentListing) return;
+
+  const reason = $("reportReason").value;
+
+  if (!reason) {
+    say("reportMessage", "اختاري سبب البلاغ.");
+    return;
+  }
+
+  $("sendReport").disabled = true;
+
+  const { error } = await supabase
+    .from("listing_reports")
+    .insert({
+      listing_id: currentListing.id,
+      reporter_id: currentUser.id,
+      reason,
+      details: $("reportDetails").value.trim()
+    });
+
+  $("sendReport").disabled = false;
+
+  say("reportMessage", error
+    ? "تعذّر إرسال البلاغ: " + error.message
+    : "تم إرسال البلاغ، شكراً لمساعدتنا ❤️");
+};
+
+// ======================
+// إضافة وتعديل وحذف إعلان
+// ======================
+
 $("postBtn").onclick = async () => {
-  const { data } = await supabase.auth.getSession();
-
-  if (!data.session) {
-    $("accountDialog").showModal();
-    $("accountMessage").textContent =
-      "سجّلي الدخول أولاً حتى تقدري تضيفي إعلان.";
+  if (!currentUser) {
+    say("accountMessage", "سجّلي الدخول أولاً حتى تقدري تضيفي إعلان.");
+    show("accountDialog");
     return;
   }
 
@@ -219,102 +668,63 @@ $("postBtn").onclick = async () => {
   $("imagePreview").hidden = true;
   $("imagePreview").removeAttribute("src");
   $("saveListing").textContent = "نشر الإعلان";
-  $("listingMessage").textContent = "";
-
-  $("listingDialog").showModal();
+  say("listingMessage", "");
+  show("listingDialog");
 };
 
-// إنشاء حساب
-$("signUp").onclick = async (event) => {
-  event.preventDefault();
+async function editListing(id) {
+  if (!currentUser) return;
 
-  const { error } = await supabase.auth.signUp({
-    email: $("email").value.trim(),
-    password: $("password").value
-  });
+  const { data: item, error } = await supabase
+    .from("listings")
+    .select("*")
+    .eq("id", id)
+    .eq("user_id", currentUser.id)
+    .single();
 
-  $("accountMessage").textContent = error
-    ? error.message
-    : "تم إرسال طلب إنشاء الحساب. راجعي بريدك الإلكتروني.";
-};
+  if (error || !item) {
+    alert("تعذّر فتح الإعلان للتعديل.");
+    return;
+  }
 
-// تسجيل الدخول
-$("signIn").onclick = async (event) => {
-  event.preventDefault();
+  editingListingId = item.id;
+  $("title").value = item.title || "";
+  $("description").value = item.description || "";
+  $("price").value = item.price ?? "";
+  $("country").value = item.country || "";
+  $("category").value = item.category_id || "";
+  $("listingImage").value = "";
+  $("imagePreview").hidden = !item.image_url;
 
-  const { error } = await supabase.auth.signInWithPassword({
-    email: $("email").value.trim(),
-    password: $("password").value
-  });
+  if (item.image_url) $("imagePreview").src = item.image_url;
 
-  $("accountMessage").textContent = error
-    ? error.message
-    : "تم تسجيل الدخول.";
+  $("saveListing").textContent = "حفظ التعديل";
+  say("listingMessage", "");
+  show("listingDialog");
+}
 
-  if (!error) {
-  $("accountDialog").close();
+async function deleteListing(id) {
+  if (!currentUser || !confirm("متأكدة بدك تحذفي الإعلان؟")) return;
+
+  const { error } = await supabase
+    .from("listings")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", currentUser.id);
+
+  if (error) {
+    alert("تعذّر الحذف: " + error.message);
+    return;
+  }
+
+  alert("تم حذف الإعلان.");
   await loadListings();
-  await updateAccountButtons();
-  }
-};
+}
 
-// استعادة كلمة المرور
-$("forgotPassword").onclick = async () => {
-  const email = $("email").value.trim();
+// ======================
+// معاينة الصور
+// ======================
 
-  if (!email) {
-    $("accountMessage").textContent =
-      "اكتبي بريدك الإلكتروني أولاً.";
-    return;
-  }
-
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: "https://wild-frost-24a0.www-chouchou44-com.workers.dev/"
-  });
-
-  $("accountMessage").textContent = error
-    ? error.message
-    : "تم إرسال رابط استعادة كلمة المرور إلى بريدك.";
-};
-// فتح نافذة كلمة المرور عند الرجوع من رابط الاستعادة
-supabase.auth.onAuthStateChange((event, session) => {
-  if (event === "PASSWORD_RECOVERY" || window.location.hash.includes("type=recovery")) {
-    $("newPassword").value = "";
-    $("passwordMessage").textContent =
-      "اكتبي كلمة المرور الجديدة.";
-    $("passwordDialog").showModal();
-  }
-});
-
-// حفظ كلمة المرور الجديدة
-$("updatePassword").onclick = async () => {
-  const password = $("newPassword").value;
-  const button = $("updatePassword");
-
-  if (password.length < 8) {
-    $("passwordMessage").textContent =
-      "كلمة المرور لازم تكون 8 أحرف على الأقل.";
-    return;
-  }
-
-  button.disabled = true;
-
-  const { error } = await supabase.auth.updateUser({ password });
-
-  $("passwordMessage").textContent = error
-    ? error.message
-    : "تم تغيير كلمة المرور بنجاح ❤️";
-
-  button.disabled = false;
-
-  if (!error) {
-    setTimeout(() => {
-      $("passwordDialog").close();
-    }, 2000);
-  }
-};
-
-// معاينة الصورة
 $("listingImage").addEventListener("change", () => {
   const file = $("listingImage").files?.[0];
   const preview = $("imagePreview");
@@ -326,15 +736,14 @@ $("listingImage").addEventListener("change", () => {
   }
 
   if (!file.type.startsWith("image/")) {
-    $("listingMessage").textContent = "اختاري ملف صورة فقط.";
+    say("listingMessage", "اختاري ملف صورة فقط.");
     $("listingImage").value = "";
     preview.hidden = true;
     return;
   }
 
   if (file.size > 5 * 1024 * 1024) {
-    $("listingMessage").textContent =
-      "اختاري صورة أقل من 5 ميغابايت.";
+    say("listingMessage", "اختاري صورة أقل من 5 ميغابايت.");
     $("listingImage").value = "";
     preview.hidden = true;
     return;
@@ -342,15 +751,16 @@ $("listingImage").addEventListener("change", () => {
 
   preview.src = URL.createObjectURL(file);
   preview.hidden = false;
-  $("listingMessage").textContent = "تم اختيار الصورة.";
+  say("listingMessage", "تم اختيار الصورة.");
 });
 
-// نشر إعلان أو حفظ التعديل
-$("saveListing").onclick = async () => {
-  const { data: { user } } = await supabase.auth.getUser();
+// ======================
+// حفظ الإعلان
+// ======================
 
-  if (!user) {
-    $("listingMessage").textContent = "سجّلي الدخول أولاً.";
+$("saveListing").onclick = async () => {
+  if (!currentUser) {
+    say("listingMessage", "سجّلي الدخول أولاً.");
     return;
   }
 
@@ -360,103 +770,86 @@ $("saveListing").onclick = async () => {
     price: $("price").value ? Number($("price").value) : null,
     country: $("country").value.trim(),
     category_id: $("category").value,
-    user_id: user.id,
+    user_id: currentUser.id,
     status: "active"
   };
 
   if (!payload.title) {
-    $("listingMessage").textContent = "اكتبي عنوان الإعلان.";
+    say("listingMessage", "اكتبي عنوان الإعلان.");
     return;
   }
 
   if (!payload.category_id) {
-    $("listingMessage").textContent = "اختاري قسم الإعلان.";
+    say("listingMessage", "اختاري قسم الإعلان.");
     return;
   }
 
   const file = $("listingImage").files?.[0];
   const button = $("saveListing");
-
   button.disabled = true;
-  $("listingMessage").textContent = file
-    ? "عم نرفع الصورة..."
-    : "عم نحفظ الإعلان...";
 
   try {
     if (file) {
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const path = `${user.id}/${Date.now()}-${safeName}`;
+      const path = `${currentUser.id}/${Date.now()}-${safeName}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("cherry-market-images")
-        .upload(path, file, {
-          upsert: false,
-          contentType: file.type
-        });
+      const { erro
+             const { error: uploadError } = await supabase.storage
+  .from("cherry-market-images")
+  .upload(path, file, {
+    upsert: false,
+    contentType: file.type
+  });
 
-      if (uploadError) throw uploadError;
+if (uploadError) throw uploadError;
 
-      const { data: publicData } = supabase.storage
-        .from("cherry-market-images")
-        .getPublicUrl(path);
+const { data: publicData } = supabase.storage
+  .from("cherry-market-images")
+  .getPublicUrl(path);
 
-      payload.image_url = publicData.publicUrl;
-    }
+payload.image_url = publicData.publicUrl;
+}
 
-    let result;
+const result = editingListingId
+  ? await supabase.from("listings")
+      .update(payload)
+      .eq("id", editingListingId)
+      .eq("user_id", currentUser.id)
+  : await supabase.from("listings").insert(payload);
 
-    if (editingListingId) {
-      result = await supabase
-        .from("listings")
-        .update(payload)
-        .eq("id", editingListingId)
-        .eq("user_id", user.id);
-    } else {
-      result = await supabase
-        .from("listings")
-        .insert(payload);
-    }
+if (result.error) throw result.error;
 
-    if (result.error) throw result.error;
+say("listingMessage", editingListingId
+  ? "تم تعديل الإعلان بنجاح!"
+  : "تم نشر الإعلان بنجاح!");
 
-    $("listingMessage").textContent = editingListingId
-      ? "تم تعديل الإعلان بنجاح!"
-      : "تم نشر الإعلان بنجاح!";
+editingListingId = null;
+close("listingDialog");
+await loadListings();
 
-    editingListingId = null;
-
-    $("title").value = "";
-    $("description").value = "";
-    $("price").value = "";
-    $("country").value = "";
-    $("category").value = "";
-    $("listingImage").value = "";
-    $("imagePreview").hidden = true;
-    $("imagePreview").removeAttribute("src");
-    $("saveListing").textContent = "نشر الإعلان";
-
-    $("listingDialog").close();
-    await loadListings();
-
-  } catch (error) {
-    $("listingMessage").textContent =
-      `ما قدرنا نحفظ الإعلان: ${error.message || "خطأ غير معروف"}`;
-  } finally {
-    button.disabled = false;
-  }
+} catch (error) {
+  say("listingMessage", "ما قدرنا نحفظ الإعلان: " + (error.message || "خطأ غير معروف"));
+} finally {
+  button.disabled = false;
+}
 };
 
-// حالة الاتصال
-supabase.auth.getSession().then(async ({ data, error }) => {
+// ======================
+// تشغيل التطبيق
+// ======================
+
+async function startApp() {
+  const { data, error } = await supabase.auth.getSession();
+
+  currentUser = data.session?.user || null;
+
   $("connection").textContent = error
     ? "تعذّر الاتصال"
-    : data.session
-      ? "متصل بالحساب"
-      : "قاعدة البيانات جاهزة";
+    : currentUser ? "متصل بالحساب" : "قاعدة البيانات جاهزة";
 
   await updateAccountButtons();
-});
+  await loadCategories();
+  await loadListings();
+}
 
-// تشغيل التطبيق
-loadCategories();
-loadListings();
+startApp();
