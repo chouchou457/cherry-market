@@ -140,6 +140,32 @@ $("accountBtn").onclick = () => {
   $("accountDialog").showModal();
 };
 
+// تسجيل الخروج
+$("signOutBtn").onclick = async () => {
+  if (!confirm("متأكدة بدك تسجّلي الخروج؟")) return;
+
+  const { error } = await supabase.auth.signOut();
+
+  if (error) {
+    alert("تعذّر تسجيل الخروج: " + error.message);
+    return;
+  }
+
+  alert("تم تسجيل الخروج بنجاح ❤️");
+  await loadListings();
+  updateAccountButtons();
+};
+
+// تحديث أزرار الحساب
+async function updateAccountButtons() {
+  const { data } = await supabase.auth.getSession();
+  const loggedIn = !!data.session;
+
+  $("accountBtn").hidden = loggedIn;
+  $("signOutBtn").hidden = !loggedIn;
+}
+
+
 // إضافة إعلان
 $("postBtn").onclick = async () => {
   const { data } = await supabase.auth.getSession();
@@ -194,8 +220,9 @@ $("signIn").onclick = async (event) => {
     : "تم تسجيل الدخول.";
 
   if (!error) {
-    $("accountDialog").close();
-    await loadListings();
+  $("accountDialog").close();
+  await loadListings();
+  await updateAccountButtons();
   }
 };
 
@@ -388,12 +415,14 @@ $("saveListing").onclick = async () => {
 };
 
 // حالة الاتصال
-supabase.auth.getSession().then(({ data, error }) => {
+supabase.auth.getSession().then(async ({ data, error }) => {
   $("connection").textContent = error
     ? "تعذّر الاتصال"
     : data.session
       ? "متصل بالحساب"
       : "قاعدة البيانات جاهزة";
+
+  await updateAccountButtons();
 });
 
 // تشغيل التطبيق
