@@ -62,7 +62,7 @@ async function loadListings() {
   }
 
   $("listings").innerHTML = (data || []).map(item => `
-    <article class="listing">
+    <article class="listing" data-details="${escapeHtml(item.id)}">
       ${item.image_url
         ? `<img class="listing-image" src="${escapeHtml(item.image_url)}" alt="صورة الإعلان" loading="lazy">`
         : ""}
@@ -78,7 +78,37 @@ async function loadListings() {
       ` : ""}
     </article>
   `).join("") || '<p class="muted">ما في إعلانات حالياً.</p>';
+  // فتح تفاصيل الإعلان
+  document.querySelectorAll("[data-details]").forEach(card => {
+    card.onclick = (event) => {
+      if (event.target.closest("button")) return;
 
+      const item = (data || []).find(
+        listing => String(listing.id) === card.dataset.details
+      );
+
+      if (!item) return;
+
+      $("detailsTitle").textContent = item.title || "إعلان";
+      $("detailsDescription").textContent =
+        item.description || "لا يوجد وصف.";
+
+      $("detailsPrice").textContent = item.price == null
+        ? "السعر غير محدد"
+        : Number(item.price).toLocaleString("ar");
+
+      $("detailsCountry").textContent = item.country || "";
+      $("detailsImage").hidden = !item.image_url;
+
+      if (item.image_url) {
+        $("detailsImage").src = item.image_url;
+      } else {
+        $("detailsImage").removeAttribute("src");
+      }
+
+      $("detailsDialog").showModal();
+    };
+  });
   // تعديل الإعلان
   document.querySelectorAll("[data-edit]").forEach(button => {
     button.onclick = async () => {
