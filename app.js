@@ -66,7 +66,9 @@ async function loadListings() {
       ${item.image_url
         ? `<img class="listing-image" src="${escapeHtml(item.image_url)}" alt="صورة الإعلان" loading="lazy">`
         : ""}
-      <h3>${escapeHtml(item.title || "إعلان")}</h3>
+      <h3 onclick="this.closest('.listing').click()">
+  ${escapeHtml(item.title || "إعلان")}
+</h3>
       <p>${escapeHtml(item.description || "")}</p>
       <div class="price">
         ${item.price == null ? "" : Number(item.price).toLocaleString("ar")}
